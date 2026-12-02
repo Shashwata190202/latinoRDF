@@ -12,7 +12,7 @@ import ROOT
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from analysisFactory import (AnalysisFactory, defaultParser, loadDefaultOptions,
-                             read_exec, load_config_files, _SCRIPTS_DIR,
+                             load_config_files, _SCRIPTS_DIR,
                              TAG_UP, TAG_DOWN)
 
 
@@ -764,6 +764,19 @@ if __name__ == '__main__':
     supercut  = cfg['supercut']
     nuisances = cfg['nuisances']
     aliases   = cfg['aliases']
+
+    #
+    # logic of dependencies:
+    #
+    #    samples.py
+    #      --> nuisances.py   since some nuisances are defined only for some samples
+    #      --> aliases.py     since the aliases/defines will be "Defined" only for selected samples
+    #    cuts.py
+    #      --> nuisances.py   since some nuisances are defined only for some cuts (e.g. lnN of migration)
+    #    nuisances.py
+    #    variables.py
+    #
+
 
     factory = ShapeFactory()
     factory.setValues(

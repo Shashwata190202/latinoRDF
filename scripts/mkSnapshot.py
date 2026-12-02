@@ -13,7 +13,7 @@ import ROOT
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from analysisFactory import (AnalysisFactory, defaultParser, loadDefaultOptions,
-                             read_exec, load_config_files, _base_ns, _SCRIPTS_DIR)
+                             load_config_files, _base_ns, _SCRIPTS_DIR)
 
 
 # -----------------------------------------------------------------------

@@ -42,60 +42,83 @@ def _base_ns():
 
 
 def load_config_files(opt):
-    """
-    Load all standard config files (samples, variables, cuts, nuisances, aliases)
-    from paths in opt. Returns a dict with all loaded objects.
-    Pre-initializes dict variables before exec so files that do e.g.
-    cuts['SR'] = '...' don't crash.
-    """
-    # samples first — needed by aliases.py
-    samples = read_exec(opt.samplesFile, 'samples')
 
-    variables = read_exec(opt.variablesFile, 'variables')
+    #
+    # Logic of dependencies:
+    #
+    #    samples.py
+    #      --> nuisances.py   since some nuisances are defined only for some samples
+    #      --> aliases.py     since the aliases/defines will be "Defined" only for selected samples
+    #    cuts.py
+    #      --> nuisances.py   since some nuisances are defined only for some cuts (e.g. lnN of migration)
+    #    nuisances.py
+    #    variables.py
+    #
 
-    # cuts.py typically does: cuts['SR'] = '...' and supercut = '...'
-    cuts_ns = {**_base_ns(), 'cuts': {}, 'supercut': '', 'samples': samples}
-    if os.path.exists(opt.cutsFile):
-        with open(opt.cutsFile, 'r') as fh:
-            exec(fh.read(), cuts_ns)
-    supercut = cuts_ns.get('supercut', '')
-    cuts     = {k: v for k, v in cuts_ns.get('cuts', {}).items()
-                if not (k.startswith('__') and k.endswith('__'))}
+    #
+    # all the files are executed in the same namespace, "config", that plays the
+    # role of the module globals of the original mkShapes: a name defined in
+    # samples.py (e.g. mcALL) is visible in nuisances.py and aliases.py
+    #
+    config = _base_ns()
 
-    # nuisances.py typically does: nuisances['JES'] = {...}
-    nuisances = read_exec(opt.nuisancesFile, 'nuisances',
-                          extra_ns={'samples': samples, 'cuts': cuts})
+    #
+    # read list of samples
+    #
+    config['samples'] = {}
+    if os.path.exists(opt.samplesFile) :
+      handle = open(opt.samplesFile,'r')
+      exec(handle.read(), config)
+      handle.close()
+      # clean the dictionary to remove globals due to "exec" funcionality
+      config['samples'] = {k: v for k, v in config['samples'].items() if not (k.startswith('__') and k.endswith('__'))}
 
-    # aliases.py uses samples (allMC, data, etc.) and sometimes cuts
-    aliases = read_exec(opt.aliasesFile, 'aliases',
-                        extra_ns={'samples': samples, 'cuts': cuts,
-                                  'nuisances': nuisances})
+    #
+    # read list of variables
+    #
+    config['variables'] = {}
+    if os.path.exists(opt.variablesFile) :
+      handle = open(opt.variablesFile,'r')
+      exec(handle.read(), config)
+      handle.close()
+      # clean the dictionary to remove globals due to "exec" funcionality
+      config['variables'] = {k: v for k, v in config['variables'].items() if not (k.startswith('__') and k.endswith('__'))}
 
-    return {
-        'samples'  : samples,
-        'variables': variables,
-        'cuts'     : cuts,
-        'supercut' : supercut,
-        'nuisances': nuisances,
-        'aliases'  : aliases,
-    }
+    #
+    # read list of cuts
+    #
+    config['cuts'] = {}
+    config['supercut'] = ''
+    if os.path.exists(opt.cutsFile) :
+      handle = open(opt.cutsFile,'r')
+      exec(handle.read(), config)
+      handle.close()
+      # clean the dictionary to remove globals due to "exec" funcionality
+      config['cuts'] = {k: v for k, v in config['cuts'].items() if not (k.startswith('__') and k.endswith('__'))}
 
+    #
+    # read list of nuisances
+    #
+    config['nuisances'] = {}
+    if os.path.exists(opt.nuisancesFile) :
+      handle = open(opt.nuisancesFile,'r')
+      exec(handle.read(), config)
+      handle.close()
+      # clean the dictionary to remove globals due to "exec" funcionality
+      config['nuisances'] = {k: v for k, v in config['nuisances'].items() if not (k.startswith('__') and k.endswith('__'))}
 
-def read_exec(path, varname, extra_ns=None):
-    """Execute a python config file and return the named variable as a clean dict.
-    extra_ns: optional dict injected into the exec namespace (e.g. {'samples': samples})
-    """
-    d = {**_base_ns(), varname: {}}
-    if extra_ns:
-        d.update(extra_ns)
-    if os.path.exists(path):
-        with open(path, 'r') as handle:
-            exec(handle.read(), d)
-    result = d.get(varname, {})
-    if isinstance(result, dict):
-        return {k: v for k, v in result.items()
-                if not (k.startswith('__') and k.endswith('__'))}
-    return result
+    #
+    # read list of aliases
+    #
+    config['aliases'] = {}
+    if os.path.exists(opt.aliasesFile) :
+      handle = open(opt.aliasesFile,'r')
+      exec(handle.read(), config)
+      handle.close()
+      # clean the dictionary to remove globals due to "exec" funcionality
+      config['aliases'] = {k: v for k, v in config['aliases'].items() if not (k.startswith('__') and k.endswith('__'))}
+
+    return {k: v for k, v in config.items() if not (k.startswith('__') and k.endswith('__'))}
 
 
 def defaultParser():
