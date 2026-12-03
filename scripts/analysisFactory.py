@@ -1134,6 +1134,7 @@ class AnalysisFactory:
 
         # single .sub file
         global_submit_path = os.path.join(self._script_batch_location, "submit_all.sub")
+        # submit_path_name   = "submit_all.sub"
         extra_files     = self._extra_transfer_files
         extra_files_str = (", " + ", ".join(extra_files)) if extra_files else ""
         fixed_extra = self._clean_transfer_list(
@@ -1163,7 +1164,12 @@ class AnalysisFactory:
 
         print(f"Created: {global_submit_path}  ({len(queue_rows)} jobs)")
         print("Submitting all jobs with a single condor_submit ...")
-        subprocess.run(["condor_submit", global_submit_path], cwd=self._script_batch_location)
+        print("    script_batch_location = ", self._script_batch_location)
+        print("    global_submit_path    = ", global_submit_path)
+        # print("    submit_path_name      = ", submit_path_name)
+        # subprocess.run(["condor_submit", global_submit_path], cwd=self._script_batch_location)
+        subprocess.run(["condor_submit", global_submit_path])
+        # subprocess.run(["condor_submit", submit_path_name], cwd=self._script_batch_location)
 
     # Hooks for submitBatch — override in subclass if needed
     def _prepare_submit_batch(self, root_cflags, root_libs):
@@ -1200,6 +1206,30 @@ class AnalysisFactory:
     #  checkBatch — shared
     # _____________________________________________________________________________
 
+    @staticmethod
+    def _job_status_from_log(name_log):
+        #
+        # status of a job from its HTCondor user log, i.e. from the last event:
+        #   000 submitted, 001 executing, 004 evicted, 005 terminated,
+        #   009 aborted, 012 held, 013 released
+        #
+        status = ''
+        if not os.path.exists(name_log) :
+          return status
+        handle = open(name_log,'r')
+        for line in handle :
+          code = line[:3]
+          if   code == '000' : status = 'idle'
+          elif code == '001' : status = 'running'
+          elif code == '004' : status = 'idle'
+          elif code == '005' : status = 'terminated'
+          elif code == '009' : status = 'aborted'
+          elif code == '012' : status = 'held'
+          elif code == '013' : status = 'idle'
+        handle.close()
+        return status
+
+
     def checkBatch(self, resubmit=False):
         print("=====================")
         print("==== check Batch ====")
@@ -1212,7 +1242,8 @@ class AnalysisFactory:
             sample_batch_dir = os.path.join(self._script_batch_location, sampleName)
             if not os.path.isdir(sample_batch_dir):
                 continue
-            stats[sampleName] = {'done': 0, 'error': 0, 'missing': 0}
+
+            stats[sampleName] = {'done': 0, 'running': 0, 'error': 0, 'missing': 0}
 
             # the declared subnames, not os.listdir: a subname dropped from
             # samples.py keeps its old job scripts, and counting those would
@@ -1236,6 +1267,9 @@ class AnalysisFactory:
 
                     if os.path.exists(root_file):
                         stats[sampleName]['done'] += 1
+                    elif self._job_status_from_log(name_log) == 'running':
+                        # running: not missing, and not to be resubmitted
+                        stats[sampleName]['running'] += 1
                     else:
                         missing_sh.append(abs_sh)
                         if not os.path.exists(name_err):
@@ -1260,19 +1294,23 @@ class AnalysisFactory:
             print("No batch scripts found. Did you run --submitBatch?")
             return
 
+
         col_w = max(len(s) for s in stats.keys()) + 2
-        print(f"{'Sample':<{col_w}} {'Done':>8} {'Missing':>8} {'Error':>8}")
-        print("-" * (col_w + 28))
-        total = {'done': 0, 'error': 0, 'missing': 0}
+        print(f"{'Sample':<{col_w}} {'Done':>8} {'Running':>8} {'Missing':>8} {'Error':>8}")
+        print("-" * (col_w + 37))
+        total = {'done': 0, 'running': 0, 'error': 0, 'missing': 0}
         for sampleName, s in stats.items():
-            print(f"{sampleName:<{col_w}} {s['done']:>8} {s['missing']:>8} {s['error']:>8}")
+            print(f"{sampleName:<{col_w}} {s['done']:>8} {s['running']:>8} {s['missing']:>8} {s['error']:>8}")
             for k in total:
                 total[k] += s[k]
-        print("-" * (col_w + 28))
-        print(f"{'TOTAL':<{col_w}} {total['done']:>8} {total['missing']:>8} {total['error']:>8}")
+        print("-" * (col_w + 37))
+        print(f"{'TOTAL':<{col_w}} {total['done']:>8} {total['running']:>8} {total['missing']:>8} {total['error']:>8}")
 
         if not missing_sh:
-            print("\nAll jobs done!")
+            if total['running'] == 0 :
+              print("\nAll jobs done!")
+            else :
+              print(f"\nNo missing jobs, {total['running']} still running.")
             return
 
         print(f"\nMissing/failed jobs: {len(missing_sh)}")
@@ -1352,7 +1390,8 @@ class AnalysisFactory:
 
         print(f"\nCreated: {submit_missing_path}  ({len(filtered_entries)} jobs)")
         print("Submitting missing jobs ...")
-        subprocess.run(["condor_submit", submit_missing_path], cwd=self._script_batch_location)
+        # subprocess.run(["condor_submit", submit_missing_path], cwd=self._script_batch_location)
+        subprocess.run(["condor_submit", submit_missing_path])
 
     def _output_file_from_suffix(self, sampleName, subname, suffix):
         """Map job suffix -> expected output root file name. Override in subclass."""
