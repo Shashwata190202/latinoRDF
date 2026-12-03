@@ -665,15 +665,25 @@ class AnalysisFactory:
         functions_to_be_defined = {}
         aliases_ordered = {}
         for aliasName, alias in self._aliases.items():
-            if 'samples' not in alias.keys() or sampleName in alias['samples']:
-                if 'expr' in alias.keys() and 'linesToAdd' not in alias.keys():
-                    aliases_to_be_defined[aliasName] = alias['expr']
-                    aliases_ordered[aliasName] = ('expr', alias['expr'])
-                if ('function' in alias.keys() or 'linesToAdd' in alias.keys()
-                        or 'linesToGlobal' in alias.keys()):
-                    functions_to_be_defined[aliasName] = alias
-                    aliases_ordered[aliasName] = ('function', alias)
+          if 'samples' not in alias.keys() or sampleName in alias['samples']:
+            #
+            # in case it's a redefine, also if it's "expr", the fact that it's "redefine" must be propagated
+            #
+            if 'type' in alias.keys() and alias['type'] == "redefine" :
+              if 'expr' in alias.keys() and 'linesToAdd' not in alias.keys() and 'linesToGlobal' not in alias.keys() :
+                aliases_ordered[aliasName] = ('expr', alias)
+              else :
+                aliases_ordered[aliasName] = ('function', alias)
+            #
+            else:
+              if 'expr' in alias.keys() and 'linesToAdd' not in alias.keys():
+                aliases_to_be_defined[aliasName] = alias['expr']
+                aliases_ordered[aliasName] = ('expr', alias['expr'])
+              if ('function' in alias.keys() or 'linesToAdd' in alias.keys() or 'linesToGlobal' in alias.keys()):
+                functions_to_be_defined[aliasName] = alias
+                aliases_ordered[aliasName] = ('function', alias)
         return aliases_to_be_defined, functions_to_be_defined, aliases_ordered
+
 
     def _build_cpp_common(self, tree_name, file_path, sampleName, weight,
                           aliases_ordered, range_start=None, range_end=None):
@@ -711,57 +721,77 @@ class AnalysisFactory:
         define_aliases = "//  aliases and functions (in aliases.py order)\n"
 
         for aliasName, (kind, payload) in aliases_ordered.items():
-            if kind == 'expr':
-                _payload = payload.replace("'", '\\"')
-                define_aliases += f'    varied_df = SafeDefine(varied_df, "{aliasName}", "{_payload}");\n'
+          if kind == 'expr':
+            if isinstance(payload, dict) :
+              if 'type' in payload.keys() and payload['type'] == "redefine":
+                _payload = payload['expr'].replace("'", '\\"')
+                define_aliases += f'    varied_df = SafeRedefine(varied_df, "{aliasName}", "{_payload}");\n'
+            else :
+              _payload = payload.replace("'", '\\"')
+              define_aliases += f'    varied_df = SafeDefine(varied_df, "{aliasName}", "{_payload}");\n'
+          else:
+            alias = payload
+
+
+            if 'linesToAdd' in alias:
+                for line in alias['linesToAdd']:
+                    if line not in _included_lines_to_add:
+                        lines_to_add += line + "\n"
+                        _included_lines_to_add.add(line)
+
+            if 'linesToGlobal' in alias:
+                for line in alias['linesToGlobal']:
+                    if line not in _included_lines_to_global:
+                        lines_to_global += line + "\n"
+                        _included_lines_to_global.add(line)
+
+            if 'external' in alias:
+                if alias["external"] not in _included_external_files:
+                    with open(alias["external"], "r") as fh:
+                        code_of_function_to_include += fh.read()
+                    code_of_function_to_include += "\n"
+                    _included_external_files.add(alias["external"])
+
+            if (('linesToAdd' in alias or 'linesToGlobal' in alias) and 'expr' in alias):
+                _expr = alias['expr'].replace("'", '\\"')
+
+                if 'type' in alias and alias['type'] == "redefine":
+                  define_aliases += f'    varied_df = SafeRedefine(varied_df, "{aliasName}", "{_expr}");\n'
+                else :
+                  define_aliases += f'    varied_df = SafeDefine(varied_df, "{aliasName}", "{_expr}");\n'
+
+                continue
+
+            define_aliases += "    varied_df = varied_df"
+            if 'xmlfile' not in alias:
+                for i, var in enumerate(alias["variables"]):
+                    define_aliases += f'\n                     .Define("_var_{aliasName}_{i}", "{var}")'
             else:
-                alias = payload
+                for i, var in enumerate(alias["variables"]):
+                    define_aliases += f'\n                     .Define("_var_{aliasName}_{i}_f", "(float){var}")'
+            define_aliases += ";\n"
 
-                if 'linesToAdd' in alias:
-                    for line in alias['linesToAdd']:
-                        if line not in _included_lines_to_add:
-                            lines_to_add += line + "\n"
-                            _included_lines_to_add.add(line)
+            if 'xmlfile' not in alias:
+                new_names = [f"_var_{aliasName}_{i}" for i in range(len(alias["variables"]))]
+                sintax_variables = '{ "' + '", "'.join(new_names) + '" }'
 
-                if 'linesToGlobal' in alias:
-                    for line in alias['linesToGlobal']:
-                        if line not in _included_lines_to_global:
-                            lines_to_global += line + "\n"
-                            _included_lines_to_global.add(line)
+                if 'type' in alias and alias['type'] == "redefine":
+                  define_aliases += f'\n    varied_df = varied_df.Redefine("{aliasName}", {alias["function"]}, {sintax_variables} );\n\n'
+                else :
+                  define_aliases += f'\n    varied_df = varied_df.Define("{aliasName}", {alias["function"]}, {sintax_variables} );\n\n'
 
-                if 'external' in alias:
-                    if alias["external"] not in _included_external_files:
-                        with open(alias["external"], "r") as fh:
-                            code_of_function_to_include += fh.read()
-                        code_of_function_to_include += "\n"
-                        _included_external_files.add(alias["external"])
+            else:
+                submission_dir = os.getcwd()
+                define_aliases += f'\n    TMVA::Experimental::RReader my_model_{aliasName}("{submission_dir}/{alias["xmlfile"]}");\n'
+                new_names = [f"_var_{aliasName}_{i}_f" for i in range(len(alias["variables"]))]
+                sintax_variables = '{ "' + '", "'.join(new_names) + '" }'
 
-                if (('linesToAdd' in alias or 'linesToGlobal' in alias) and 'expr' in alias):
-                    _expr = alias['expr'].replace("'", '\\"')
-                    define_aliases += f'    varied_df = SafeDefine(varied_df, "{aliasName}", "{_expr}");\n'
-                    continue
-
-                define_aliases += "    varied_df = varied_df"
-                if 'xmlfile' not in alias:
-                    for i, var in enumerate(alias["variables"]):
-                        define_aliases += f'\n                     .Define("_var_{aliasName}_{i}", "{var}")'
+                if 'type' in alias and alias['type'] == "redefine":
+                  define_aliases += f'    varied_df = varied_df.Redefine("{aliasName}",\n'
                 else:
-                    for i, var in enumerate(alias["variables"]):
-                        define_aliases += f'\n                     .Define("_var_{aliasName}_{i}_f", "(float){var}")'
-                define_aliases += ";\n"
-
-                if 'xmlfile' not in alias:
-                    new_names = [f"_var_{aliasName}_{i}" for i in range(len(alias["variables"]))]
-                    sintax_variables = '{ "' + '", "'.join(new_names) + '" }'
-                    define_aliases += f'\n    varied_df = varied_df.Define("{aliasName}", {alias["function"]}, {sintax_variables} );\n\n'
-                else:
-                    submission_dir = os.getcwd()
-                    define_aliases += f'\n    TMVA::Experimental::RReader my_model_{aliasName}("{submission_dir}/{alias["xmlfile"]}");\n'
-                    new_names = [f"_var_{aliasName}_{i}_f" for i in range(len(alias["variables"]))]
-                    sintax_variables = '{ "' + '", "'.join(new_names) + '" }'
-                    define_aliases += f'    varied_df = varied_df.Define("{aliasName}",\n'
-                    define_aliases += f'                 TMVA::Experimental::Compute<{len(alias["variables"])}, float>(my_model_{aliasName}),\n'
-                    define_aliases += f'                 {sintax_variables});\n\n'
+                  define_aliases += f'    varied_df = varied_df.Define("{aliasName}",\n'
+                define_aliases += f'                 TMVA::Experimental::Compute<{len(alias["variables"])}, float>(my_model_{aliasName}),\n'
+                define_aliases += f'                 {sintax_variables});\n\n'
 
         # ---- nuisance variations (mkShapes only — mkSnapshot returns "" here) ----
         register_variations_logic_for_alternative_trees = self._build_cpp_variations_alt_trees(sampleName, file_path, weight)

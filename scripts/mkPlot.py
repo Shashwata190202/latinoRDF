@@ -934,7 +934,7 @@ class PlotFactory:
             if variable['divideByBinWidth'] == 1 and histo_total:
               histo_total.Scale(1,"width")
             if not self._silentMode:
-              print ('--> histo_total = ', histo_total)
+              print ('--> histo_total = ', histo_total, " --> name = ", special_shapeName)
 
             #                                  if there is "histo_total" there is no need of explicit nuisances
             # if (not self._removeMCStat) or len(mynuisances.keys()) != 0 or histo_total!= None:
@@ -1128,7 +1128,7 @@ class PlotFactory:
             else:
                 # Grab unit from x axis title -- capture part in () or [] brackets
                 xaxistitle = frame.GetXaxis().GetTitle()
-                unitpattern = '(?:\[|\()(\w+)(?:\]|\))'
+                unitpattern = r'(?:\[|\()(\w+)(?:\]|\))'
                 unitsearch = re.search(unitpattern,xaxistitle)
                 unit = 'unit' if unitsearch is None else unitsearch.group(1)
 
@@ -1423,7 +1423,7 @@ class PlotFactory:
             else:
                 # Grab unit from x axis title -- capture part in () or [] brackets
                 xaxistitle = frameDistro.GetXaxis().GetTitle()
-                unitpattern = '(?:\\[|\\()(\\w+)(?:\\]|\\))'
+                unitpattern = r'(?:\[|\()(\w+)(?:\]|\))'
                 unitsearch = re.search(unitpattern,xaxistitle)
                 unit = 'unit' if unitsearch is None else unitsearch.group(1)
 
@@ -1639,7 +1639,7 @@ class PlotFactory:
             else:
                 # Grab unit from x axis title -- capture part in () or [] brackets
                 xaxistitle = frameDistro.GetXaxis().GetTitle()
-                unitpattern = '(?:\[|\()(\w+)(?:\]|\))'
+                unitpattern = r'(?:\[|\()(\w+)(?:\]|\))'
                 unitsearch = re.search(unitpattern,xaxistitle)
                 unit = 'unit' if unitsearch is None else unitsearch.group(1)
 

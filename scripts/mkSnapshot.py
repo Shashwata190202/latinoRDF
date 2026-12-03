@@ -225,6 +225,15 @@ ROOT::RDF::RNode SafeDefine(ROOT::RDF::RNode df, std::string name, std::string e
     return df;
 }}
 
+ROOT::RDF::RNode SafeRedefine(ROOT::RDF::RNode df, std::string name, std::string expr) {{
+    auto colNames = df.GetColumnNames();
+    if (std::find(colNames.begin(), colNames.end(), name) == colNames.end())
+        return df.Redefine(name, expr);
+    return df;
+}}
+
+
+
 {frags['lines_to_add']}
 
 {frags['code_of_function_to_include']}

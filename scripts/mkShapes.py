@@ -141,6 +141,14 @@ ROOT::RDF::RNode SafeDefine(ROOT::RDF::RNode df, std::string name, std::string e
     return df;
 }
 
+
+ROOT::RDF::RNode SafeRedefine(ROOT::RDF::RNode df, std::string name, std::string expr) {
+    auto colNames = df.GetColumnNames();
+    if (std::find(colNames.begin(), colNames.end(), name) == colNames.end())
+        return df.Redefine(name, expr);
+    return df;
+}
+
 std::vector<std::string> getBranchNames(TTree* tree) {
   std::vector<std::string> names;
   TObjArray* branches = tree->GetListOfBranches();
@@ -180,6 +188,20 @@ std::vector<std::string> getBranchNames(TTree* tree) {
         return out
 
     def _build_cpp_variations_alt_trees(self, sampleName, file_path, weight):
+
+        #
+        # Columns redefined by an alias ('type': 'redefine') for this sample:
+        # the variation from the alternative trees is not considered for them
+        # (RDataFrame cannot Redefine a column with a Vary)
+        # If you want it, you need to Define and not Redefine
+        #
+        columns_redefined = []
+        for aliasName, alias in self._aliases.items() :
+          if 'type' in alias.keys() and alias['type'] == "redefine" :
+            if 'samples' not in alias.keys() or sampleName in alias['samples'] :
+              columns_redefined.append(aliasName)
+
+
         out = "\n"
         first_time_suffix = 0
         for nuisanceName, nuisance in self._nuisances.items():
@@ -187,13 +209,15 @@ std::vector<std::string> getBranchNames(TTree* tree) {
                     and nuisance.get('kind') == 'suffix'):
                 if first_time_suffix == 0:
                     out += '    int suffix_size = 0;\n'
+                    out += '    std::vector<std::string> columns_redefined = {' + ', '.join(f'"{c}"' for c in columns_redefined) + '};\n'
                     first_time_suffix = 1
                 for (mapName, direction) in [(nuisance['mapUp'], f'"{TAG_UP}"'), (nuisance['mapDown'], f'"{TAG_DOWN}"')]:
                     out += f'    suffix_size = {len(mapName) + 1};\n'
                     out += f'    for (const auto& branch : varBranches_{mapName}) {{\n'
                     out += f'      if (int(branch.size()) >= (suffix_size-1) && branch.compare(branch.size() - (suffix_size-1), (suffix_size-1), "{mapName}") == 0 ) {{\n'
                     out += f'        std::string nomCol = branch.substr(0, branch.size() - suffix_size);\n'
-                    out += f'        if (std::find(nominalBranches.begin(), nominalBranches.end(), nomCol) != nominalBranches.end()) {{\n'
+                    out += f'        if (std::find(nominalBranches.begin(), nominalBranches.end(), nomCol) != nominalBranches.end()\n'
+                    out += f'            && std::find(columns_redefined.begin(), columns_redefined.end(), nomCol) == columns_redefined.end()) {{\n'
                     out += f'          std::string col_type = varied_df.GetColumnType(nomCol);\n'
                     out += f'          std::string expression = (col_type.find("RVec") != std::string::npos)\n'
                     out += f'            ? ("ROOT::RVec<" + col_type + ">{{" + branch + "}}")\n'
@@ -264,6 +288,8 @@ std::vector<std::string> getBranchNames(TTree* tree) {
         """Returns C++ code for filter nodes + Histo1D/Histo2D bookings."""
         out = ""
         subsamples = getattr(self, '_current_subsamples', {})
+
+        # print (">> subsamples = ", subsamples)
 
         for cutName, cut in self._cuts.items():
             list_cuts = {}
@@ -747,8 +773,7 @@ if __name__ == '__main__':
     parser.add_argument("--localCompile",    action='store_true', dest="localCompile")
     parser.add_argument("--submitBatch",     action='store_true', dest="submitBatch")
     parser.add_argument("--hadd",            action='store_true', dest="haddRootFiles")
-    parser.add_argument("--haddBatch",       action='store_true', dest="haddBatch",
-                        help="Submit a single condor job to hadd all root files")
+    parser.add_argument("--haddBatch",       action='store_true', dest="haddBatch", help="Submit a single condor job to hadd all root files")
     parser.add_argument("--checkBatch",      action='store_true', dest="checkBatch")
     parser.add_argument("--resubmit",        action='store_true', dest="resubmit")
     parser.add_argument("--silentMode",      action='store_true', dest="silentMode")
@@ -788,6 +813,14 @@ if __name__ == '__main__':
     )
     factory.setConditions(opt.silentMode)
 
+
+    #
+    # if I run "mkShapes.py --resubmit" it actually run the "checkBatch" with the resubmit option
+    #
+    if opt.resubmit :
+        opt.checkBatch = True
+
+
     if not any([opt.submitBatch, opt.haddRootFiles, opt.haddBatch, opt.checkBatch,
                 opt.localCompile, opt.parallelCompile]):
         factory.makeNominals()
@@ -809,7 +842,7 @@ if __name__ == '__main__':
             print(f"ERROR: {len(missing)} output files missing — cannot hadd incomplete results.")
             for f in missing:
                 print(f"  {f}")
-            print("Run --checkBatch to get the full picture, --resubmit to resubmit missing jobs.")
+            print("Run --checkBatch to get the full picture, --checkBatch --resubmit to resubmit missing jobs.")
         else:
             # the shell glob would also pick up the per-job files of a sample
             # that samples.py no longer declares, and hadd would add them to
