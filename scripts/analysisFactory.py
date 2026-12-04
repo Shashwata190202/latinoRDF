@@ -685,8 +685,7 @@ class AnalysisFactory:
         return aliases_to_be_defined, functions_to_be_defined, aliases_ordered
 
 
-    def _build_cpp_common(self, tree_name, file_path, sampleName, weight,
-                          aliases_ordered, range_start=None, range_end=None):
+    def _build_cpp_common(self, tree_name, file_path, sampleName, weight, aliases_ordered, range_start=None, range_end=None):
         """
         Returns a dict of C++ fragments shared between mkShapes and mkSnapshot:
           code_of_function_to_include, lines_to_add, lines_to_global,
@@ -719,6 +718,7 @@ class AnalysisFactory:
         _included_lines_to_global = set()
 
         define_aliases = "//  aliases and functions (in aliases.py order)\n"
+
 
         for aliasName, (kind, payload) in aliases_ordered.items():
           if kind == 'expr':
@@ -794,11 +794,12 @@ class AnalysisFactory:
                 define_aliases += f'                 {sintax_variables});\n\n'
 
         # ---- nuisance variations (mkShapes only — mkSnapshot returns "" here) ----
-        register_variations_logic_for_alternative_trees = self._build_cpp_variations_alt_trees(sampleName, file_path, weight)
-        register_variations_logic                       = self._build_cpp_variations_weights(sampleName, weight)
-        register_variations_for_special_nuisances       = self._build_cpp_variations_special(sampleName)
-        code_for_special_nuisances                      = self._build_cpp_code_special_nuisances(sampleName)
-        register_maps_special                           = self._build_cpp_maps_special(sampleName)
+        register_variations_logic_for_alternative_variables_on_the_fly = self._build_cpp_variations_updown(sampleName)
+        register_variations_logic_for_alternative_trees                = self._build_cpp_variations_alt_trees(sampleName, file_path, weight)
+        register_variations_logic                                      = self._build_cpp_variations_weights(sampleName, weight)
+        register_variations_for_special_nuisances                      = self._build_cpp_variations_special(sampleName)
+        code_for_special_nuisances                                     = self._build_cpp_code_special_nuisances(sampleName)
+        register_maps_special                                          = self._build_cpp_maps_special(sampleName)
 
         # ---- booking_logic ----
         booking_logic = "//  Initial ...\n"
@@ -821,19 +822,20 @@ class AnalysisFactory:
         define_variables_logic += self._build_cpp_cuts_and_output(sampleName)
 
         return {
-            'code_of_function_to_include'    : code_of_function_to_include,
-            'code_for_special_nuisances'     : code_for_special_nuisances,
-            'lines_to_add'                   : lines_to_add,
-            'lines_to_global'                : lines_to_global,
-            'define_input_files_logic'       : define_input_files_logic,
-            'define_aliases'                 : define_aliases,
-            'define_weights'                 : define_weights,
-            'register_variations_alt_trees'  : register_variations_logic_for_alternative_trees,
-            'register_variations_weights'    : register_variations_logic,
-            'register_variations_special'    : register_variations_for_special_nuisances,
-            'register_maps_special'          : register_maps_special,
-            'booking_logic'                  : booking_logic,
-            'define_variables_logic'         : define_variables_logic,
+            'code_of_function_to_include'       : code_of_function_to_include,
+            'code_for_special_nuisances'        : code_for_special_nuisances,
+            'lines_to_add'                      : lines_to_add,
+            'lines_to_global'                   : lines_to_global,
+            'define_input_files_logic'          : define_input_files_logic,
+            'define_aliases'                    : define_aliases,
+            'define_weights'                    : define_weights,
+            'register_variations_alt_variable'  : register_variations_logic_for_alternative_variables_on_the_fly,
+            'register_variations_alt_trees'     : register_variations_logic_for_alternative_trees,
+            'register_variations_weights'       : register_variations_logic,
+            'register_variations_special'       : register_variations_for_special_nuisances,
+            'register_maps_special'             : register_maps_special,
+            'booking_logic'                     : booking_logic,
+            'define_variables_logic'            : define_variables_logic,
         }
 
     # These are overridden by mkShapes (nuisances); mkSnapshot returns ""

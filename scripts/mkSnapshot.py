@@ -227,7 +227,8 @@ ROOT::RDF::RNode SafeDefine(ROOT::RDF::RNode df, std::string name, std::string e
 
 ROOT::RDF::RNode SafeRedefine(ROOT::RDF::RNode df, std::string name, std::string expr) {{
     auto colNames = df.GetColumnNames();
-    if (std::find(colNames.begin(), colNames.end(), name) == colNames.end())
+    // redefine only if column already present
+    if (std::find(colNames.begin(), colNames.end(), name) != colNames.end())
         return df.Redefine(name, expr);
     return df;
 }}

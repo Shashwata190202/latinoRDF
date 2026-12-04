@@ -57,6 +57,7 @@ class ShapeFactory(AnalysisFactory):
 void FoldHistogram(TH1* h, int doFold);
 TH1D* UnrollHistogram(TH2D* h2);
 ROOT::RDF::RNode SafeDefine(ROOT::RDF::RNode df, std::string var, std::string expr);
+ROOT::RDF::RNode SafeRedefine(ROOT::RDF::RNode df, std::string var, std::string expr);
 std::vector<std::string> getBranchNames(TTree* tree);
 
 #endif // LIBRARY_UTILS_H
@@ -144,7 +145,8 @@ ROOT::RDF::RNode SafeDefine(ROOT::RDF::RNode df, std::string name, std::string e
 
 ROOT::RDF::RNode SafeRedefine(ROOT::RDF::RNode df, std::string name, std::string expr) {
     auto colNames = df.GetColumnNames();
-    if (std::find(colNames.begin(), colNames.end(), name) == colNames.end())
+    // redefine only if column already present
+    if (std::find(colNames.begin(), colNames.end(), name) != colNames.end())
         return df.Redefine(name, expr);
     return df;
 }
@@ -169,7 +171,7 @@ std::vector<std::string> getBranchNames(TTree* tree) {
     def _build_cpp_input_files_extra(self, tree_name, file_path, sampleName):
         """Add friend trees for suffix nuisances + getBranchNames calls."""
         out = "    auto nominalBranches = getBranchNames(nominal);\n\n"
-        out += "//  Variations input files (if any)\n"
+        out += "    //  Variations input files (if any)\n"
         for nuisanceName, nuisance in self._nuisances.items():
             #print(nuisanceName) ### mcortino debug
             if (sampleName in nuisance['samples'] and nuisance['type'] == 'shape'
@@ -194,6 +196,8 @@ std::vector<std::string> getBranchNames(TTree* tree) {
         # the variation from the alternative trees is not considered for them
         # (RDataFrame cannot Redefine a column with a Vary)
         # If you want it, you need to Define and not Redefine
+        # If this is not included, then the code will crash with an error by ROOT
+        # AM: is this an overkill? Should we keep this protection?
         #
         columns_redefined = []
         for aliasName, alias in self._aliases.items() :
@@ -251,6 +255,9 @@ std::vector<std::string> getBranchNames(TTree* tree) {
                     out += f'    varied_df = varied_df.Vary("my_sample_weight", "ROOT::RVecD{{{var_up},{var_do}}}", {{"{TAG_UP}", "{TAG_DOWN}"}}, "{nuisance["name"]}");\n'
         return out
 
+    #
+    #
+    #
     def _build_cpp_variations_special(self, sampleName):
         out = ""
         for nuisanceName, nuisance in self._nuisances.items():
@@ -260,25 +267,66 @@ std::vector<std::string> getBranchNames(TTree* tree) {
                     out += fh.read() + "\n"
         return out
 
+    #
+    #
+    #
     def _build_cpp_code_special_nuisances(self, sampleName):
         out = ""
         seen = set()
+
+        #
+        # a file already included by an active alias must not be included twice
+        #
+        for aliasName, alias in self._aliases.items() :
+          if 'external' in alias.keys() and ('samples' not in alias.keys() or sampleName in alias['samples']) :
+            seen.add(alias['external'])
+
+
         for nuisanceName, nuisance in self._nuisances.items():
-            if (sampleName in nuisance['samples'] and nuisance['type'] == 'shape'
-                    and nuisance.get('kind') == 'suffixFly'):
-                if nuisance["external"] not in seen:
-                    with open(nuisance["external"], "r") as fh:
-                        out += fh.read() + "\n"
-                    seen.add(nuisance["external"])
+          if (sampleName in nuisance['samples'] and nuisance['type'] == 'shape' and nuisance.get('kind') in ['suffixFly', 'functionUpDown'] and 'external' in nuisance.keys()):
+            if nuisance["external"] not in seen:
+              with open(nuisance["external"], "r") as fh:
+                out += fh.read() + "\n"
+              seen.add(nuisance["external"])
         return out
 
+
+    #
+    #
+    #
+    def _build_cpp_variations_updown(self, sampleName):
+        #
+        # nuisances 'kind': 'functionUpDown': up and down of one column computed on the fly
+        # by a compiled function, that returns ROOT::RVec<T>{up, down}, T = type of the column
+        #
+
+        out = "\n"
+        out += f'    // variations for single variable (if available)\n'
+
+        for nuisanceName, nuisance in self._nuisances.items():
+          if (sampleName in nuisance['samples'] and nuisance['type'] == 'shape' and 'kind' in nuisance.keys() and nuisance['kind'] == 'functionUpDown'):
+            single_variable = nuisance['variable']
+            out += f'    varied_df = varied_df.Vary("{single_variable}", {nuisance["function"]}, {{"{single_variable}"}}, {{"{TAG_UP}", "{TAG_DOWN}"}}, "{nuisance["name"]}");\n'
+
+        out += f'    // variations for single variable (if available)  [end]\n'
+
+        return out
+
+
+
+
+    #
+    # suffixFly approach
+    #
     def _build_cpp_maps_special(self, sampleName):
         out = ""
         for nuisanceName, nuisance in self._nuisances.items():
-            if (sampleName in nuisance['samples'] and nuisance['type'] == 'shape'
-                    and nuisance.get('kind') == 'suffixFly'):
+            if (sampleName in nuisance['samples'] and nuisance['type'] == 'shape' and nuisance.get('kind') == 'suffixFly'):
                 out += f'    map_nuisances_name_for_averaged_histograms["{nuisance["pattern"]}"] = std::pair<std::string, int>("{nuisance["name"]}", {nuisance["numVariations"]});\n'
         return out
+
+
+
 
     # _____________________________________________________________________________
     #  Cuts + histograms — the mkShapes-specific output fragment
@@ -391,8 +439,7 @@ std::vector<std::string> getBranchNames(TTree* tree) {
                                          subsamples, aliases_ordered=None,
                                          range_start=None, range_end=None):
         self._current_subsamples = subsamples
-        frags = self._build_cpp_common(tree_name, file_path, sampleName, weight,
-                                       aliases_ordered or {}, range_start, range_end)
+        frags = self._build_cpp_common(tree_name, file_path, sampleName, weight, aliases_ordered or {}, range_start, range_end)
 
         # The big C++ template — same as the original mkShapes
         cpp_code = f"""
@@ -431,6 +478,8 @@ int main() {{
     std::map<std::string, std::vector<ROOT::RDF::RResultPtr<TH2D>>> hist_map_2D;
 
     {frags['register_variations_alt_trees']}
+
+    {frags['register_variations_alt_variable']}
 
     {frags['register_variations_special']}
 
